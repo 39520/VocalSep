@@ -9,6 +9,17 @@
 - 转文字：**Paraformer 中文 ONNX**（modelscope，227MB，CPU 上 3 秒语音约 0.1–0.2s），可切 faster-whisper 走多语种。
 - 说话人分组：**speechbrain ECAPA-TDNN** 提 192 维声纹 → 余弦距离层次聚类，人数用轮廓系数自动挑（挑不出明显结构就当一个人）。
 
+## 下载即用（Windows x64，免安装）
+
+**[⬇ VocalSep-0.2.0-win64-portable.zip（681 MB）](https://github.com/39520/VocalSep/releases/download/v0.2.0-portable/VocalSep-0.2.0-win64-portable.zip)**
+
+1. 下载 zip，解压到任意目录（例如 `D:\VocalSep`，**别放** `C:\Program Files`）
+2. 双击 `VocalSep.exe`
+3. 若被 SmartScreen 拦：**更多信息 → 仍要运行**；杀软报未知程序选 **允许**
+
+不需要安装 Python、不需要联网、不需要管理员权限，模型全部随包。
+解压后约 1.26 GB；SHA256 `51C73F86D4F72E524360707B14C1001C1B71EEAE0F6862F844BB7F2053093131`。
+
 ## 现状（2026-12-15）
 
 | 能力 | 状态 | 证据 |
