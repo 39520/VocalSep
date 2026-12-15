@@ -1,4 +1,4 @@
-# VocalSep 一键装环境（在新电脑上从 GitHub 代码跑起来的路线）
+﻿# VocalSep 一键装环境（在新电脑上从 GitHub 代码跑起来的路线）
 #
 # 用法（在仓库根目录）：
 #   powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
