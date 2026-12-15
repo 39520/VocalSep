@@ -1,4 +1,4 @@
-﻿# VocalSep 一键装环境（在新电脑上从 GitHub 代码跑起来的路线）
+# VocalSep 一键装环境（在新电脑上从 GitHub 代码跑起来的路线）
 #
 # 用法（在仓库根目录）：
 #   powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
@@ -9,6 +9,7 @@
 #   .\.venv\Scripts\python.exe app.py
 param(
     [switch]$CheckOnly,
+    [switch]$NoModels,          # 网络慢时可跳过预下模型（首次使用时程序会自己下）
     [string]$IndexUrl = 'https://pypi.tuna.tsinghua.edu.cn/simple'
 )
 
@@ -97,6 +98,10 @@ Ok ('pip {0}' -f (& $vpy -m pip --version).Split(' ')[1])
 
 # ---------- 4. 装依赖 ----------
 Step '4/5' '装依赖（约 1.5~2 GB，慢的话十几分钟，别关窗口）'
+# torch 先钉死 2.7.1：更高的版本（2.12 等）在部分 Win10 机器上 import 直接崩 c10.dll
+Write-Host '    先装 torch 2.7.1（CPU 版，约 200 MB）...'
+& $vpy -m pip install "torch==2.7.1" "torchaudio==2.7.1" --index-url $IndexUrl
+if ($LASTEXITCODE -ne 0) { throw 'torch 安装失败（换镜像重试：-IndexUrl https://pypi.org/simple）' }
 & $vpy -m pip install -e ".[speech]" --index-url $IndexUrl
 if ($LASTEXITCODE -ne 0) {
     Warn '依赖安装失败。常见原因与处理：'
@@ -113,10 +118,14 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # ---------- 5. 预下模型 ----------
-Step '5/5' '预下模型（Paraformer 227MB / ECAPA 89MB，共约 400MB）'
-& $vpy -c "from vocalsep.speech import ensure_paraformer, ensure_ecapa, models_root; m = models_root(); print('模型目录:', m); ensure_paraformer(m, log=print); ensure_ecapa(m, log=print); print('模型就绪')"
-if ($LASTEXITCODE -ne 0) {
-    Warn '模型下载失败（网络问题不影响程序启动，首次使用时会自动重试）'
+if ($NoModels) {
+    Step '5/5' '跳过模型预下载（-NoModels）：首次用「分句提取」时程序会自动下'
+} else {
+    Step '5/5' '预下模型（Paraformer 227MB / ECAPA 89MB，共约 400MB）'
+    & $vpy -c "from vocalsep.speech import ensure_paraformer, ensure_ecapa, models_root; m = models_root(); print('模型目录:', m); ensure_paraformer(m, log=print); ensure_ecapa(m, log=print); print('模型就绪')"
+    if ($LASTEXITCODE -ne 0) {
+        Warn '模型下载失败（不影响程序启动，首次使用时会自动重试；也可加 -NoModels 跳过）'
+    }
 }
 
 Write-Host ""
