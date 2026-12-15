@@ -1,4 +1,4 @@
-# 打包独立 exe：产物 dist\VocalSep\VocalSep.exe（onedir，整个 dist\VocalSep 文件夹就是程序）
+﻿# 打包独立 exe：产物 dist\VocalSep\VocalSep.exe（onedir，整个 dist\VocalSep 文件夹就是程序）
 # 用法：powershell -ExecutionPolicy Bypass -File packaging\build_exe.ps1
 $ErrorActionPreference = 'Stop'
 
@@ -48,7 +48,7 @@ Write-Host ""
 Write-Host "完成：$exe"
 Write-Host "双击 = 图形界面；命令行 = VocalSep.exe separate `"歌.mp3`""
 Write-Host ""
-Write-Host "注意：本机 D:\lijietao\Documents 下有文档加密驱动，未签名的 exe 从该目录启动时" -ForegroundColor Yellow
-Write-Host "      会把部分文件读成密文（实测 demucs 的 files.txt 682 字节被读成 4778 字节），" -ForegroundColor Yellow
+Write-Host "注意：若目标机器装了文档加密软件（DLP），未签名 exe 从受保护目录启动时" -ForegroundColor Yellow
+Write-Host "      会把部分文件读成密文（表现为模型加载失败，文件大小对不上），" -ForegroundColor Yellow
 Write-Host "      导致加载模型失败。请把整个 dist\VocalSep 文件夹复制到 C 盘再运行，例如：" -ForegroundColor Yellow
 Write-Host "        Copy-Item -Recurse '$dist' `"`$env:LOCALAPPDATA\VocalSep`"" -ForegroundColor Yellow
