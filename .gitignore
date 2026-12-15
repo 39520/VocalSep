@@ -1,0 +1,42 @@
+# 虚拟环境（换机器必须重装，绝不入库）
+.venv/
+venv/
+
+# 打包产物
+build/
+dist/
+*.spec.bak
+
+# 模型权重：几百 MB，且 App 首次运行会自动下载（见 src/vocalsep/speech.py）
+.models/
+models/
+*.onnx
+*.ckpt
+*.th
+
+# 运行产物 / 测试音频
+output/
+*.wav
+*.mp3
+*.flac
+*.m4a
+!tests/fixtures/*.wav
+
+# Python / 工具缓存
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+uv.lock
+
+# 工作区本地笔记（含本机路径与内网信息，不入库）
+.dsh/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

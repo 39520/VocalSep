@@ -1,0 +1,49 @@
+[project]
+name = "vocalsep"
+version = "0.2.0"
+description = "人声分离 + 人声识别 + 逐句切分：把歌拆成 vocals/accompaniment，给出人声时间轴，并按句切分、按说话人分文件夹"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "soundfile>=0.12",
+    "soxr>=0.3",
+    "miniaudio>=1.59",
+    # ⚠ 锁定 2.7.1：torch 2.12.0+cpu 的 c10.dll 在本机 Win10 22H2 上
+    # 报 WinError 1114（DLL 初始化失败），2.7.1+cpu 实测可用。升级前先在
+    # 本机 `python -c "import torch"` 验证，别盲升。
+    "torch==2.7.1",
+    "torchaudio==2.7.1",
+    "demucs>=4.0.1",
+]
+
+[project.optional-dependencies]
+# 逐句切分 / 转文字 / 说话人分组才需要的依赖；只做分离可以不装
+speech = [
+    "funasr-onnx>=0.4.12",      # 中文 Paraformer（onnxruntime，CPU 快）
+    "onnxruntime==1.19.2",      # 1.32 在 Win10 22H2 上 import 直接崩（0xC0000005）
+    "speechbrain>=1.1",         # ECAPA 说话人向量
+    "scikit-learn>=1.4",        # 层次聚类 + 轮廓系数
+    "huggingface_hub>=0.23",    # 下 ECAPA 权重（walk 直链，不依赖 429 的 API）
+]
+
+[project.scripts]
+vocalsep = "vocalsep.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vocalsep"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["src"]
+
+[tool.uv]
+default-index = "https://pypi.tuna.tsinghua.edu.cn/simple"
