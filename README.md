@@ -24,7 +24,7 @@
 ## 快速开始
 
 ```powershell
-cd D:\lijietao\Documents\VocalSep
+cd C:\VocalSep
 
 # 1) 看环境（torch 版本、权重缓存）
 .\venv\Scripts\vocalsep.exe info
@@ -159,8 +159,7 @@ scripts/
 
 ## 独立 exe（双击即用，不需要 Python）
 
-已打好并部署在 **`C:\Users\lijietao\AppData\Local\VocalSep\VocalSep.exe`**（v0.2.0，整个文件夹 1.26GB：torch + demucs 权重 + Paraformer 227MB + ECAPA 89MB，全部随包，离线可用）。
-上一版（只有分离功能）留在 `%LOCALAPPDATA%\VocalSep_0.1.0`，可以随时退回。
+免安装包：**`VocalSep-0.2.0-win64-portable.zip`（681 MB）**，解压后双击 `VocalSep.exe` 即可，整个文件夹 1.26 GB（torch + demucs 权重 + Paraformer 227MB + ECAPA 89MB，全部随包，离线可用）。
 
 | 用法 | 操作 |
 | --- | --- |
@@ -168,8 +167,7 @@ scripts/
 | 命令行 | `VocalSep.exe separate "歌.mp3"`、`VocalSep.exe split "歌.mp3"`、`VocalSep.exe detect "歌.mp3" --json r.json`、`VocalSep.exe info` |
 | 诊断 | `VocalSep.exe --debug-read <文件>`：核对打包环境里这个文件能不能被正常读出来 |
 
-⚠️ **必须放在 C 盘运行**：本机 `D:\lijietao\Documents` 下有文档加密驱动，凡是从该目录启动的**未签名 exe** 读到的部分文件是密文（实测 `demucs/remote/files.txt` 实际 682 字节，exe 读到 4778 字节密文 → 加载模型失败）。复制到 C 盘后一切正常。
-如果一定要放在 D 盘，找 IT 把 `VocalSep.exe` 加入加密软件白名单。
+⚠️ **别放在「文档加密」目录**：一些企业电脑装了文档加密软件（DLP），未签名程序从受保护目录读取时拿到的是密文（表现为「模型加载失败」「文件大小对不上」，实测某文件磁盘 682 字节、程序读到 4778 字节）。换个普通目录（如 `C:\VocalSep`、`D:\Tools\VocalSep`）即可；必要时把 `VocalSep.exe` 加进加密软件白名单。
 
 重新打包（约 25~40 分钟，PyInstaller 分析 torch + sklearn + librosa 很慢）：
 

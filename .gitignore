@@ -40,3 +40,6 @@ uv.lock
 .idea/
 Thumbs.db
 desktop.ini
+
+# 工作区内部规则（含内网上下文，不入公开仓库）
+AGENTS.md
