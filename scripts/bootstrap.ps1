@@ -121,8 +121,8 @@ if ($LASTEXITCODE -ne 0) {
 if ($NoModels) {
     Step '5/5' '跳过模型预下载（-NoModels）：首次用「分句提取」时程序会自动下'
 } else {
-    Step '5/5' '预下模型（Paraformer 227MB / ECAPA 89MB，共约 400MB）'
-    & $vpy -c "from vocalsep.speech import ensure_paraformer, ensure_ecapa, models_root; m = models_root(); print('模型目录:', m); ensure_paraformer(m, log=print); ensure_ecapa(m, log=print); print('模型就绪')"
+    Step '5/5' '预下模型（Paraformer 227MB / ECAPA 89MB / 情绪 230MB，共约 550MB）'
+    & $vpy -c "from vocalsep.speech import ensure_paraformer, ensure_ecapa, models_root; from vocalsep.emotion import ensure_sensevoice; m = models_root(); print('模型目录:', m); ensure_paraformer(m, log=print); ensure_ecapa(m, log=print); ensure_sensevoice(m, log=print); print('模型就绪')"
     if ($LASTEXITCODE -ne 0) {
         Warn '模型下载失败（不影响程序启动，首次使用时会自动重试；也可加 -NoModels 跳过）'
     }

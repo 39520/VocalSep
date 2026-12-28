@@ -39,9 +39,9 @@ datas += collect_data_files("funasr_onnx")
 datas += collect_data_files("librosa")
 datas += collect_data_files("sklearn")
 
-# 识别/说话人模型：放 dist\VocalSep\models（speech.models_root 认这个位置）
+# 识别/说话人/情绪模型：放 dist\VocalSep\models（speech.models_root 认这个位置）
 _models = ROOT / ".models"
-for sub in ("paraformer", "ecapa"):
+for sub in ("paraformer", "ecapa", "sensevoice"):
     p = _models / sub
     if p.is_dir():
         datas.append((str(p), f"models/{sub}"))
@@ -122,10 +122,12 @@ hiddenimports = [
     "safetensors",
     "huggingface_hub",
     "torchaudio",
-    # 逐句切分 / 转文字 / 说话人分组
+    # 逐句切分 / 转文字 / 说话人分组 / 情绪分类
     "vocalsep.speech",
+    "vocalsep.emotion",
     "funasr_onnx",
     "funasr_onnx.paraformer_bin",
+    "funasr_onnx.sensevoice_bin",
     "funasr_onnx.utils",
     "funasr_onnx.utils.frontend",
     "onnxruntime",

@@ -7,6 +7,7 @@
       → 每句转文字（默认 Paraformer 中文 ONNX，可选 faster-whisper）
       → 每句提说话人向量（speechbrain ECAPA），聚类成 speaker_1、speaker_2…
       → 按 `<输出>/<曲名>/speaker_N/NNNN_这句话.wav` 落盘 + segments.json/md
+      → 可选情绪识别：再落到 speaker_N/<情绪>/NNNN_这句话.wav
 
 设计约束：
 - 重依赖（onnxruntime / faster-whisper / speechbrain / sklearn）全部懒加载：
@@ -67,6 +68,8 @@ class Sentence:
     confidence: float = 0.0
     speaker: int = 0
     embedding: np.ndarray | None = field(default=None, repr=False)
+    emotion: str = ""       # 中文情绪名（未做情绪分类时为空）
+    emotion_tag: str = ""   # 模型原始标签，如 ANGRY
     path: Path | None = None
 
     @property
@@ -555,10 +558,15 @@ def process_vocals(
     cfg: SplitConfig | None = None,
     transcriber: Transcriber | None = None,
     tagger: SpeakerTagger | None = None,
+    emotion_tagger=None,
     log=None,
     on_progress=None,
 ) -> dict:
-    """切句 → 转写 → 说话人分组 → 落盘，返回报告 dict。"""
+    """切句 → 转写 → 说话人分组（可选）→ 情绪分组（可选）→ 落盘，返回报告 dict。
+
+    ``emotion_tagger`` 需提供 ``ensure()`` 和 ``predict(audio16) -> (中文情绪名, 原始标签)``。
+    传了就按 ``speaker_N/<情绪>/NNNN_文字.wav`` 落盘；不传则保持原布局。
+    """
     cfg = cfg or SplitConfig()
     say = log or (lambda _msg: None)
     out_dir = Path(out_dir)
@@ -570,18 +578,36 @@ def process_vocals(
         raise SpeechError("没检测到说话片段（整段几乎是静音或底噪）")
     say(f"切出 {len(spans)} 句，总时长 {sum(e - s for s, e in spans):.1f}s")
 
+    if emotion_tagger is not None:
+        say("加载情绪识别模型…")
+        emotion_tagger.ensure()
+
     sentences: list[Sentence] = []
     for i, (start, end) in enumerate(spans, 1):
         clip16 = mono16[int(start * SR16): int(end * SR16)]
         sentences.append(Sentence(index=i, start=start, end=end))
 
+        t0 = time.perf_counter()
         text, lang, prob = "", "", 0.0
         if transcriber is not None:
-            t0 = time.perf_counter()
             text, lang, prob = transcriber.transcribe(clip16, language=cfg.language)
-            say(f"  [{i}/{len(spans)}] {start:6.2f}-{end:6.2f}s  {text or '（无文字）'}"
+        sentence = sentences[-1]
+        sentence.text, sentence.language, sentence.confidence = text, lang, prob
+
+        emo_note = ""
+        if emotion_tagger is not None:
+            try:
+                label, tag = emotion_tagger.predict(clip16)
+            except Exception as exc:  # 单句失败不拖垮整批
+                label, tag = "未知", ""
+                say(f"  [{i}/{len(spans)}] 情绪识别失败：{type(exc).__name__}: {exc}")
+            sentence.emotion = label or "未知"
+            sentence.emotion_tag = tag or ""
+            emo_note = f"  【{sentence.emotion}】"
+
+        if transcriber is not None:
+            say(f"  [{i}/{len(spans)}] {start:6.2f}-{end:6.2f}s  {text or '（无文字）'}{emo_note}"
                 f"  ({time.perf_counter() - t0:.1f}s)")
-        sentences[-1].text, sentences[-1].language, sentences[-1].confidence = text, lang, prob
 
         if tagger is not None:
             sentences[-1].embedding = tagger.embed(clip16)
@@ -601,13 +627,14 @@ def process_vocals(
             cluster_info["backend"] = tagger.backend
             say(f"说话人：{cluster_info.get('speakers', 1)} 人（轮廓系数 {cluster_info.get('silhouette', '-')}）")
 
-    # 落盘
+    # 落盘：speaker_N/<情绪>/NNNN_文字.wav（没开情绪时还是 speaker_N/NNNN_文字.wav）
     target_sr = sr if cfg.clip_sr == "orig" else int(cfg.clip_sr)
     for s in sentences:
         speaker_dir = out_dir / f"speaker_{s.speaker}"
-        speaker_dir.mkdir(parents=True, exist_ok=True)
+        target_dir = speaker_dir / (s.emotion or "未知") if emotion_tagger is not None else speaker_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
         name = f"{s.index:04d}_{sanitize_filename(s.text)}.wav"
-        path = speaker_dir / name
+        path = target_dir / name
         clip = _slice(vocals, sr, s.start, s.end)
         if target_sr != sr:
             clip = _resample(clip, sr, target_sr)
@@ -615,9 +642,16 @@ def process_vocals(
         s.path = path
         s.embedding = None
 
+    emotion_count: dict[str, int] = {}
+    for s in sentences:
+        if s.emotion:
+            emotion_count[s.emotion] = emotion_count.get(s.emotion, 0) + 1
+
     report = {
         "source_sr": sr,
         "clip_sr": target_sr,
+        "emotion_enabled": emotion_tagger is not None,
+        "emotion_count": emotion_count,
         "sentences": [
             {
                 "index": s.index,
@@ -625,6 +659,8 @@ def process_vocals(
                 "end": s.end,
                 "duration": round(s.duration, 3),
                 "speaker": s.speaker,
+                "emotion": s.emotion,
+                "emotion_tag": s.emotion_tag,
                 "text": s.text,
                 "language": s.language,
                 "confidence": round(s.confidence, 3),
@@ -637,6 +673,7 @@ def process_vocals(
         "config": {
             "min_len": cfg.min_len, "max_len": cfg.max_len, "gap": cfg.gap,
             "asr_model": cfg.asr_model, "language": cfg.language,
+            "emotion": emotion_tagger is not None,
         },
     }
     (out_dir / "segments.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -673,13 +710,14 @@ def render_segments_md(report: dict) -> str:
     lines = [
         f"# 分句结果（{report['speaker_count']} 个说话人，{len(rows)} 句）",
         "",
-        "| # | 起 | 止 | 说话人 | 文字 | 文件 |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| # | 起 | 止 | 说话人 | 情绪 | 文字 | 文件 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r in rows:
         text = (r["text"] or "（未识别）").replace("|", "／")
+        emotion = r.get("emotion") or "—"
         lines.append(
             f"| {r['index']} | {r['start']:.2f}s | {r['end']:.2f}s | speaker_{r['speaker']} "
-            f"| {text} | {r['file']} |"
+            f"| {emotion} | {text} | {r['file']} |"
         )
     return "\n".join(lines) + "\n"

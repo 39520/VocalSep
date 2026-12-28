@@ -266,6 +266,11 @@ def cmd_split(args: argparse.Namespace) -> int:
         backend=args.asr, models_dir=models_dir, whisper_model=args.whisper
     )
     tagger = None if args.no_speakers else SpeakerTagger(models_dir)
+    emotion_tagger = None
+    if args.emotion:
+        from .emotion import EmotionTagger
+
+        emotion_tagger = EmotionTagger(models_dir)
     separator = None
 
     ok, failed = [], []
@@ -291,10 +296,13 @@ def cmd_split(args: argparse.Namespace) -> int:
 
             report = process_vocals(
                 vocals, sr, out_dir, cfg,
-                transcriber=transcriber, tagger=tagger, log=lambda m: print(m, flush=True),
+                transcriber=transcriber, tagger=tagger,
+                emotion_tagger=emotion_tagger, log=lambda m: print(m, flush=True),
             )
             ok.append(report)
-            print(f"  → {out_dir}   {report['speaker_count']} 个说话人 / {len(report['sentences'])} 句",
+            emo = report.get("emotion_count") or {}
+            emo_txt = ("  情绪 " + "、".join(f"{k}{v}句" for k, v in emo.items())) if emo else ""
+            print(f"  → {out_dir}   {report['speaker_count']} 个说话人 / {len(report['sentences'])} 句{emo_txt}",
                   flush=True)
         except (AudioLoadError, SeparateError, SpeechError) as exc:
             failed.append((path, str(exc)))
@@ -356,7 +364,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-q", "--quiet", action="store_true", help="不打印汇总表格")
     sp.set_defaults(func=cmd_detect)
 
-    sp = sub.add_parser("split", help="逐句切分 + 按说话人分文件夹 + 用识别文字命名")
+    sp = sub.add_parser("split", help="逐句切分 + 按说话人/情绪分文件夹 + 用识别文字命名")
     common(sp)
     sp.add_argument("-o", "--out", default="", help="输出根目录（默认 ./output）")
     sp.add_argument("--no-separate", action="store_true",
@@ -372,6 +380,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-speakers", type=int, default=6, help="自动判断人数时的上限")
     sp.add_argument("--no-text", action="store_true", help="不识别文字（文件名用序号）")
     sp.add_argument("--no-speakers", action="store_true", help="不区分说话人（全部放一个文件夹）")
+    sp.add_argument("--emotion", action="store_true",
+                    help="识别每句情绪，再按 生气/沮丧/平静… 分子目录（speaker_N/<情绪>/文件）")
     sp.add_argument("--gap", type=float, default=0.32, help="停顿超过多少秒算另一句（默认 0.32）")
     sp.add_argument("--min-len", type=float, default=0.6, help="最短句长秒数（默认 0.6）")
     sp.add_argument("--max-len", type=float, default=12.0, help="最长句长秒数（默认 12）")

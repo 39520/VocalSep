@@ -1,7 +1,7 @@
 [project]
 name = "vocalsep"
-version = "0.2.0"
-description = "人声分离 + 人声识别 + 逐句切分：把歌拆成 vocals/accompaniment，给出人声时间轴，并按句切分、按说话人分文件夹"
+version = "0.3.0"
+description = "人声分离 + 人声识别 + 逐句切分：把歌拆成 vocals/accompaniment，给出人声时间轴，并按句切分、按说话人/情绪分文件夹"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

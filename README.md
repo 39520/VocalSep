@@ -1,6 +1,6 @@
-# VocalSep — 人声分离 · 逐句切分 · 说话人分组
+# VocalSep — 人声分离 · 逐句切分 · 说话人分组 · 情绪分类
 
-把一首歌拆成 **人声（vocals）** 和 **伴奏（accompaniment）**，给出一份「有没有人声、几分几秒有人声」的报告；再把**人声一句一句切下来，用识别出的文字当文件名，并按说话人分到不同文件夹**。
+把一首歌 / 一段视频拆成 **人声（vocals）** 和 **伴奏（accompaniment）**，给出一份「有没有人声、几分几秒有人声」的报告；再把**人声一句一句切下来，用识别出的文字当文件名，按说话人分到不同文件夹，并可再按情绪（生气 / 沮丧 / 平静 …）分一层**。
 
 - 分离模型：demucs **htdemucs**（Meta 开源，4 stem：drums / bass / other / vocals），CPU 推理，无需显卡。
 - 解码：soundfile + miniaudio（**不需要 ffmpeg**，mp3 直接用），重采样用 soxr。
@@ -8,6 +8,7 @@
 - 逐句切分：能量 VAD（25ms 帧 / 10ms 帧移，相对阈值 + 迟滞），停顿 >0.32s 断开、短缝合并、超长句按最安静处拆。
 - 转文字：**Paraformer 中文 ONNX**（modelscope，227MB，CPU 上 3 秒语音约 0.1–0.2s），可切 faster-whisper 走多语种。
 - 说话人分组：**speechbrain ECAPA-TDNN** 提 192 维声纹 → 余弦距离层次聚类，人数用轮廓系数自动挑（挑不出明显结构就当一个人）。
+- 情绪分类（可选，`--emotion`）：**SenseVoiceSmall ONNX**（230MB，量化版，CPU 每句约 0.2–0.3s）读每句语气 → 生气 / 沮丧 / 平静 / 开心 / 害怕 / 厌恶 / 惊讶 / 其他。这是「声音语气」估计（训练素材是说话），没有置信度；唱歌/混响多的人声准确率明显下降，短句仅作参考。
 
 ## 下载即用（Windows x64，免安装）
 
@@ -20,17 +21,18 @@
 不需要安装 Python、不需要联网、不需要管理员权限，模型全部随包。
 解压后约 1.26 GB；SHA256 `51C73F86D4F72E524360707B14C1001C1B71EEAE0F6862F844BB7F2053093131`。
 
-## 现状（2026-12-15）
+## 现状（2026-12-28）
 
 | 能力 | 状态 | 证据 |
 | --- | --- | --- |
-| 单元测试 | ✅ 29 passed | `.venv\Scripts\python.exe -m pytest -q` |
+| 单元测试 | ✅ 34 passed | `.venv\Scripts\python.exe -m pytest -q` |
 | 端到端自检（合成音频 → 分离 → 校验） | ✅ 通过 | `scripts\selfcheck.py`：重构误差 rms 2.31%，VAD 命中 0–6.02s |
 | mp3 输入（无 ffmpeg） | ✅ | 10.0s mp3 → `vocals.wav` + `accompaniment.wav` |
 | 2 轨 / 4 轨输出 | ✅ | `--stems 2` / `--stems 4` |
 | 人声报告 md + json | ✅ | `output\demo_song\report.md` |
 | 逐句切分 + 文字命名 + 说话人分文件夹 | ✅ | 两说话人 6 句测试音频：切 6 句、识别 6 句、聚类 A/B 全对（轮廓系数 0.75） |
-| CPU 速度 | ≈0.83x 实时 | i7-12700H，10s 音频耗时 12s（分句另计） |
+| 情绪分类（`--emotion`） | ✅ | 同上 6 句：`speaker_1\平静\0001_…wav`、`speaker_2\平静\…`；2 人 / 6 句全判平静（合成语音，符合预期） |
+| CPU 速度 | ≈0.83x 实时 | i7-12700H，10s 音频耗时 12s（分句另计）；情绪每句 +0.2–0.3s |
 
 ## 快速开始
 
@@ -78,6 +80,9 @@ output/
 
 # 固定人数（知道是几个人时比自动判断稳）
 .\venv\Scripts\vocalsep.exe split talk.mp3 --speakers 2
+
+# 再按情绪分子目录（speaker_N/情绪/文件名）
+.\venv\Scripts\vocalsep.exe split vocals.wav --no-separate --emotion
 ```
 
 输出结构：
@@ -91,8 +96,16 @@ output/song/
       0003_它可以把人声和伴奏分开.wav
     speaker_2/
       0002_我觉得这个功能挺实用的.wav
-    segments.json            # 每句的起止时间、说话人、文字、文件名
+    segments.json            # 每句的起止时间、说话人、情绪、文字、文件名
     segments.md              # 同一份内容的表格
+```
+
+加了 `--emotion` 后多一层情绪目录（没开的还是上面的原布局）：
+
+```
+output/song/sentences/speaker_1/
+  平静/  0001_大家好今天我们来聊聊人声分离.wav
+  生气/  0003_它可以把人声和伴奏分开.wav
 ```
 
 | 参数 | 含义 | 默认 |
@@ -105,13 +118,15 @@ output/song/
 | `--min-len` / `--max-len` | 最短 / 最长句长（秒） | `0.6` / `12` |
 | `--clip-sr` | 切出来的 wav 采样率：`16000` 省空间、`orig` 保真 | `16000` |
 | `--no-text` / `--no-speakers` | 关掉识别 / 关掉说话人分组 | 关 |
+| `--emotion` | 再按情绪分一层子目录（生气/沮丧/平静/开心/害怕/厌恶/惊讶/其他） | 关 |
 
 几点要知道的：
 
 - **文件名就是识别结果**，识别错字（同音字）会直接体现在文件名上；歌曲里有伴奏残留、混响重时错字更多。要更准就换 `--asr whisper --whisper medium`（慢 3–5 倍，模型另下）。
 - **说话人分组靠声纹**，同一个人在不同音高/情绪下可能被拆成两个，两个人音色接近时可能并成一个。知道人数时用 `--speakers 2` 比自动判断稳。人数判断只看轮廓系数，宁可少分不多分。
 - 短于 `--min-len` 的碎片（嗯、啊、气口）会被丢掉；想保留就调小。
-- 首次使用会下模型：Paraformer 227MB（modelscope，国内快）、ECAPA 89MB（hf-mirror），放到 `models/`，之后离线可用。
+- 首次使用会下模型：Paraformer 227MB（modelscope，国内快）、ECAPA 89MB（hf-mirror）、情绪 SenseVoice 230MB（modelscope，`--emotion` 时才用），放到 `models/`，之后离线可用。
+- 情绪标签来自声音语气，**没有置信度**；唱歌/混响多/多人和声会明显退化，短句（<1 秒）仅作参考。
 
 ## 参数
 
@@ -148,9 +163,10 @@ src/vocalsep/
   separator.py   # demucs 加载与推理（不依赖 ffmpeg）
   vad.py         # 人声活动检测 + 报告
   speech.py      # 逐句切分 + 转文字 + 说话人向量聚类 + 落盘
+  emotion.py     # 情绪识别（SenseVoice ONNX），按 speaker_N/情绪/ 落盘
   gui.py         # 深色科技风图形界面（纯 tkinter 自绘）
   cli.py         # 命令行
-tests/           # 29 个单元测试，不需要模型和网络
+tests/           # 34 个单元测试，不需要模型和网络
 scripts/
   selfcheck.py       # 端到端自检（合成音频 → 分离 → 校验）
   make_sample.py     # 生成演示 wav/mp3

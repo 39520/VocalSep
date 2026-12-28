@@ -307,8 +307,9 @@ class App:
         self._started_at = 0.0
         self._transcriber = None  # 分句模式才创建（识别模型加载一次后复用）
         self._tagger = None
+        self._emotion = None
 
-        root.title("VocalSep — 人声分离 / 逐句切分 / 说话人分组")
+        root.title("VocalSep — 人声分离 / 逐句切分 / 说话人分组 / 情绪分类")
         root.configure(bg=BG)
         root.geometry("1080x780")
         root.minsize(1000, 720)
@@ -497,6 +498,16 @@ class App:
         tk.Label(opts2, text="不同说话人分到 speaker_1、speaker_2 … 子目录",
                  bg=PANEL, fg=TEXT_MUTE, font=f_ui(8)).pack(side="left")
 
+        # 第三行：情绪分类（在 speaker_N 下再按情绪分子目录）
+        opts3 = tk.Frame(inner, bg=PANEL)
+        opts3.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(10, 0))
+        self.emotion_var = tk.BooleanVar(value=False)
+        Toggle(opts3, self.emotion_var, parent_bg=PANEL).pack(side="left")
+        tk.Label(opts3, text="情绪分类（每句再按 生气 / 沮丧 / 平静 … 分子目录）",
+                 bg=PANEL, fg=TEXT, font=f_ui(9)).pack(side="left", padx=(8, 18))
+        tk.Label(opts3, text="路径：speaker_1 / 生气 / 0001_文字.wav",
+                 bg=PANEL, fg=TEXT_MUTE, font=f_ui(8)).pack(side="left")
+
     def _style_combobox(self) -> None:
         style = ttk.Style(self.root)
         try:
@@ -655,6 +666,9 @@ class App:
         if not files:
             messagebox.showerror("没有音频", "输入里没找到可处理的音频文件（wav/mp3/flac/ogg/m4a…）")
             return
+        if self.emotion_var.get() and not self.split_var.get():
+            messagebox.showwarning("需要分句", "情绪分类要先打开「分句提取」")
+            return
 
         self.run_btn.set_enabled(False)
         self.run_btn.set_text("处理中…")
@@ -669,11 +683,13 @@ class App:
 
         two_stems = self.stems_var.get().startswith("人声")
         do_split = bool(self.split_var.get())
+        do_emotion = bool(self.emotion_var.get()) and do_split
         speakers = self.speakers_var.get()
         speakers_arg: str | int = "auto" if speakers.startswith("自动") else int(speakers.split()[0])
         self.worker = threading.Thread(
             target=self.work,
-            args=(files, two_stems, self.depth_var.get(), self.model_var.get(), do_split, speakers_arg),
+            args=(files, two_stems, self.depth_var.get(), self.model_var.get(),
+                  do_split, speakers_arg, do_emotion),
             daemon=True,
         )
         self.worker.start()
@@ -692,6 +708,7 @@ class App:
         model: str,
         do_split: bool = False,
         speakers: str | int = "auto",
+        do_emotion: bool = False,
     ) -> None:
         out_root = Path(self.out_var.get())
         try:
@@ -703,13 +720,15 @@ class App:
             sep = self.separator
 
             if do_split:
-                self.msgs.put(("log", "准备识别模型（首次会下载中文识别 + 说话人模型，约 300MB）…"))
+                extra = " + 情绪" if do_emotion else ""
+                self.msgs.put(("log", f"准备识别模型（首次会下载中文识别 + 说话人{extra}模型，约 {530 if do_emotion else 320}MB）…"))
 
             for i, path in enumerate(files, 1):
                 self.msgs.put(("status", f"处理 {i}/{len(files)}"))
                 self.msgs.put(("log", f"[{i}/{len(files)}] {path.name}"))
                 try:
-                    report = self.one(path, sep, two_stems, depth, out_root, do_split, speakers, i, len(files))
+                    report = self.one(path, sep, two_stems, depth, out_root, do_split, speakers,
+                                      i, len(files), do_emotion)
                 except Exception as exc:
                     self.msgs.put(("log", f"✗ 失败：{type(exc).__name__}: {exc}"))
                     self.msgs.put(("log", traceback.format_exc(limit=3)))
@@ -748,6 +767,7 @@ class App:
         speakers: str | int = "auto",
         file_index: int = 1,
         file_total: int = 1,
+        do_emotion: bool = False,
     ) -> dict:
         import json
 
@@ -789,7 +809,7 @@ class App:
         if do_split:
             report["split"] = self.split_vocals(
                 stems["vocals"], sr, out_dir / "sentences",
-                speakers, file_index, file_total,
+                speakers, file_index, file_total, do_emotion,
             )
         self.msgs.put(("log", f"输出 → {out_dir}"))
         return report
@@ -802,8 +822,9 @@ class App:
         speakers: str | int,
         file_index: int,
         file_total: int,
+        do_emotion: bool = False,
     ) -> dict:
-        """切句 → 识别文字 → 说话人分组 → 落盘；结果消息都走 msgs 队列。"""
+        """切句 → 识别文字 → 说话人分组（→ 情绪分组）→ 落盘；结果消息都走 msgs 队列。"""
         from .speech import SplitConfig, SpeakerTagger, Transcriber, models_root, process_vocals
 
         models = models_root()
@@ -811,6 +832,10 @@ class App:
             self._transcriber = Transcriber(backend="auto", models_dir=models)
         if getattr(self, "_tagger", None) is None:
             self._tagger = SpeakerTagger(models)
+        if do_emotion and getattr(self, "_emotion", None) is None:
+            from .emotion import EmotionTagger
+
+            self._emotion = EmotionTagger(models)
 
         cfg = SplitConfig(clip_sr="orig", speakers=speakers)
         total_sentences = [0]
@@ -825,11 +850,14 @@ class App:
         report = process_vocals(
             vocals, sr, out_dir, cfg,
             transcriber=self._transcriber, tagger=self._tagger,
+            emotion_tagger=self._emotion if do_emotion else None,
             log=lambda m: self.msgs.put(("log", m)),
             on_progress=on_progress,
         )
         self.msgs.put(("status", f"完成 {file_index}/{file_total}"))
-        self.msgs.put(("log", f"✓ 分句 {len(report['sentences'])} 句 / {report['speaker_count']} 个说话人"))
+        emo = report.get("emotion_count") or {}
+        emo_txt = (" / 情绪 " + "、".join(f"{k}{v}句" for k, v in emo.items())) if emo else ""
+        self.msgs.put(("log", f"✓ 分句 {len(report['sentences'])} 句 / {report['speaker_count']} 个说话人{emo_txt}"))
         return report
 
     def drain(self) -> None:
