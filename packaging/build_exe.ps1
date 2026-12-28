@@ -34,9 +34,12 @@ if (Test-Path $inner) {
 # 加载器找不到就报 "DLL load failed while importing soxr_ext"。补到 soxr\ 和根目录。
 $sx = Join-Path $dist '_internal\soxr'
 if (Test-Path $sx) {
-    $need = Get-ChildItem (Join-Path $dist '_internal') -Recurse -Filter 'msvcp140-*.dll' -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-    if ($need) {
+    # soxr_ext.pyd 的导入表写死了带哈希的 msvcp140-<hash>.dll 名字；
+    # PyInstaller 会把不同哈希的副本放进不同 *.libs 目录，只拷「第一个」会拷错，
+    # 所以把找到的全部同名哈希 DLL 都补进 soxr\ 和根目录。
+    $needs = Get-ChildItem (Join-Path $dist '_internal') -Recurse -Filter 'msvcp140-*.dll' -ErrorAction SilentlyContinue |
+             Sort-Object Name -Unique
+    foreach ($need in $needs) {
         Copy-Item $need.FullName $sx -Force
         Copy-Item $need.FullName (Join-Path $dist '_internal') -Force
         Write-Host "      已补 soxr 依赖：$($need.Name)"
